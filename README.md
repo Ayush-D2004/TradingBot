@@ -156,7 +156,10 @@ Clone the repository and compile the C++ extensions using `setuptools` and `pybi
 git clone https://github.com/Ayush-D2004/TradingBot.git
 cd TradingBot
 
-# Install dependencies and build C++ binaries
+# Build the C++ binaries in-place
+python setup.py build_ext --inplace
+
+# Install project dependencies
 pip install -e .
 ```
 
@@ -175,5 +178,3 @@ python run_live.py
 ```
 
 ---
-
-*Note: This software is intended for research and educational purposes. Trading cryptocurrency involves significant risk.*
