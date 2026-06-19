@@ -1,12 +1,5 @@
 # QuantBot: High-Performance Quantitative Trading Engine
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](#)
-[![C++17](https://img.shields.io/badge/C%2B%2B-17-purple.svg)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](#)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](#)
-
----
-
 ## Executive Summary
 
 QuantBot is an institutional-grade, low-latency quantitative trading system tailored for high-frequency cryptocurrency markets. By strictly separating high-level strategy orchestration from performance-critical computation, the system achieves maximum throughput and minimal execution latency. 
@@ -74,6 +67,28 @@ At the core of the system is the `FeatureEngine`, which strictly computes comple
     *   **Realized Volatility**: Rolling 1-hour and 4-hour mathematical volatility derivations.
     *   **Hurst Exponent**: Quantifies the relative tendency of a time series either to regress strongly to the mean or to cluster in a direction.
     *   **Momentum Z-Scores**: Standardized momentum indicators scaling across micro-horizons to macroeconomic trends.
+
+---
+
+## Trading Strategies & Signal Generation
+
+QuantBot utilizes an ensemble approach to signal generation, managed by a dynamic `RegimeClassifier`. The classifier continuously evaluates the market state (Trend Up, Trend Down, Ranging, High Stress) utilizing smoothed metrics like the Hurst Exponent, ADX, and liquidation volumes to filter and size strategy signals appropriately.
+
+### Mean Reversion & Market Making
+*   **Post-Liquidation Snap-Back**: Triggers exclusively outside of `HIGH_STRESS` cascades. Identifies extreme liquidation events coupled with relatively tight spreads, fading the cascade to capture immediate snap-back targets.
+*   **VWAP Deviation Mean Reversion**: Active strictly during `RANGING` regimes. Fades extreme statistical deviations (Z-Scores > 1.5) from the Volume-Weighted Average Price.
+
+### Momentum & Trend Following
+*   **Regime-Filtered Momentum**: Engages only when a strong directional regime is confirmed (`TREND_UP` or `TREND_DOWN` with Hurst > 0.60). Scales position sizes dynamically using normalized 4-hour Momentum Z-Scores.
+*   **Cross-Sectional Relative Momentum**: Evaluates relative strength across multiple assets concurrently, maintaining a market-neutral posture by buying top percentiles and shorting bottom percentiles.
+
+### Market Structure & Arbitrage
+*   **Pre-Funding Pressure**: Anticipates funding rate settlements in perpetual swaps. Scales into positions opposite to heavy funding payments just before the settlement window to capture funding decay.
+*   **Basis Premium Convergence**: Captures anomalies between spot and futures markets when the basis Z-score exceeds extreme predefined thresholds.
+
+### Divergence Detection
+*   **Open Interest Divergence**: Detects market exhaustion or squeeze conditions by tracking discrepancies between short-term price action and Open Interest changes (e.g., price dropping while Open Interest drops indicates long capitulation).
+*   **Cross-Asset Macro Divergence**: Incorporates external macroeconomic factors to act as an overriding overlay signal, safeguarding against systemic market shifts.
 
 ---
 
