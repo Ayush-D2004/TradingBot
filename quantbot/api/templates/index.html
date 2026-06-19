@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuantBot | Command Center</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-base: #0f172a;
+            --bg-glass: rgba(30, 41, 59, 0.7);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-blue: #3b82f6;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --glow: 0 0 20px rgba(59, 130, 246, 0.5);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-main);
+            background-image: radial-gradient(circle at 10% 20%, rgba(59, 130, 246, 0.1) 0%, transparent 20%),
+                              radial-gradient(circle at 90% 80%, rgba(16, 185, 129, 0.05) 0%, transparent 20%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        header {
+            padding: 1.5rem 3rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            font-size: 1.8rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logo-dot {
+            width: 12px;
+            height: 12px;
+            background: var(--accent-blue);
+            border-radius: 50%;
+            box-shadow: var(--glow);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .status-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            background: rgba(16, 185, 129, 0.1);
+            color: var(--accent-green);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .status-badge.halted {
+            background: rgba(239, 68, 68, 0.1);
+            color: var(--accent-red);
+            border-color: rgba(239, 68, 68, 0.2);
+        }
+
+        .container {
+            flex: 1;
+            padding: 2rem 3rem;
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 2rem;
+            max-width: 1600px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .card {
+            background: var(--bg-glass);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            backdrop-filter: blur(16px);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+        }
+
+        .card-header {
+            font-size: 1.1rem;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+        }
+
+        .metric-value.positive { color: var(--accent-green); }
+        .metric-value.negative { color: var(--accent-red); }
+
+        .currency {
+            font-size: 1.2rem;
+            color: var(--text-muted);
+        }
+
+        .span-2 { grid-column: span 2; }
+        .span-3 { grid-column: span 3; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.85rem;
+        }
+
+        .btn {
+            background: var(--accent-blue);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: #2563eb;
+            box-shadow: var(--glow);
+        }
+
+        .btn-danger {
+            background: var(--accent-red);
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5);
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .value-transition {
+            transition: color 0.3s ease;
+        }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">
+            <div class="logo-dot"></div>
+            QuantBot
+        </div>
+        <div id="sys-status" class="status-badge">● RUNNING</div>
+    </header>
+
+    <div class="container">
+        <!-- Equity Card -->
+        <div class="card">
+            <div class="card-header">Total Equity</div>
+            <div class="metric-value">
+                <span class="currency">$</span>
+                <span id="total-equity" class="value-transition">10,500.00</span>
+            </div>
+        </div>
+
+        <!-- PnL Card -->
+        <div class="card">
+            <div class="card-header">Unrealized PnL</div>
+            <div class="metric-value positive" id="unrealized-pnl-container">
+                <span class="currency">$</span>
+                <span id="unrealized-pnl" class="value-transition">+500.00</span>
+            </div>
+        </div>
+
+        <!-- Risk Card -->
+        <div class="card">
+            <div class="card-header">Risk State</div>
+            <div style="font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem;" id="cb-state">
+                NORMAL
+            </div>
+            <div style="color: var(--text-muted);">Current Drawdown: <span id="dd-val">2.0</span>%</div>
+        </div>
+
+        <!-- Controls -->
+        <div class="card span-3">
+            <div class="card-header">System Controls</div>
+            <div class="controls">
+                <button class="btn btn-danger" onclick="sendCommand('HALT')">HALT TRADING (HARD STOP)</button>
+                <button class="btn" onclick="sendCommand('START')">RESUME SYSTEM</button>
+            </div>
+        </div>
+
+        <!-- Positions Table -->
+        <div class="card span-3">
+            <div class="card-header">Open Positions</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Size</th>
+                        <th>Entry Price</th>
+                        <th>Unrealized PnL</th>
+                    </tr>
+                </thead>
+                <tbody id="positions-body">
+                    <tr><td colspan="4" style="text-align:center; color: var(--text-muted);">Loading positions...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        function formatMoney(num) {
+            return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function updateUI(state) {
+            const eqEl = document.getElementById('total-equity');
+            eqEl.innerText = formatMoney(state.total_equity);
+
+            const upnlEl = document.getElementById('unrealized-pnl');
+            const upnlCont = document.getElementById('unrealized-pnl-container');
+            
+            let sign = state.unrealized_pnl >= 0 ? '+' : '';
+            upnlEl.innerText = sign + formatMoney(state.unrealized_pnl);
+            
+            if (state.unrealized_pnl >= 0) {
+                upnlCont.className = 'metric-value positive';
+            } else {
+                upnlCont.className = 'metric-value negative';
+            }
+
+            document.getElementById('dd-val').innerText = (state.drawdown * 100).toFixed(2);
+            document.getElementById('cb-state').innerText = state.circuit_breaker;
+
+            const statusBadge = document.getElementById('sys-status');
+            statusBadge.innerText = '● ' + state.status;
+            if (state.status === 'HALTED') {
+                statusBadge.className = 'status-badge halted';
+            } else {
+                statusBadge.className = 'status-badge';
+            }
+
+            // Update Positions
+            const tbody = document.getElementById('positions-body');
+            tbody.innerHTML = '';
+            if (state.open_positions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color: var(--text-muted);">No open positions</td></tr>';
+            } else {
+                state.open_positions.forEach(pos => {
+                    const tr = document.createElement('tr');
+                    let pnlColor = pos.unrealized_pnl >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
+                    let pnlSign = pos.unrealized_pnl >= 0 ? '+' : '';
+                    
+                    tr.innerHTML = `
+                        <td style="font-weight: 600;">${pos.symbol}</td>
+                        <td>${pos.size}</td>
+                        <td>$${formatMoney(pos.entry_price)}</td>
+                        <td style="color: ${pnlColor}; font-weight: 600;">${pnlSign}$${formatMoney(pos.unrealized_pnl)}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+        }
+
+        async function sendCommand(cmd) {
+            try {
+                const res = await fetch('/api/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command: cmd })
+                });
+                const data = await res.json();
+                console.log("Command Response:", data);
+            } catch (err) {
+                console.error("Error sending command:", err);
+            }
+        }
+
+        // Initialize WebSocket
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws/logs`;
+        let ws;
+
+        function connectWs() {
+            ws = new WebSocket(wsUrl);
+            ws.onmessage = function(event) {
+                const msg = JSON.parse(event.data);
+                if (msg.type === 'state_update') {
+                    updateUI(msg.data);
+                }
+            };
+            ws.onclose = function() {
+                console.log("WebSocket disconnected, retrying in 2s...");
+                setTimeout(connectWs, 2000);
+            };
+        }
+
+        // Fetch initial state
+        fetch('/api/state')
+            .then(res => res.json())
+            .then(state => updateUI(state))
+            .catch(console.error);
+
+        // Connect live feed
+        connectWs();
+
+    </script>
+</body>
+</html>
