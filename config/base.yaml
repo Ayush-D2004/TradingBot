@@ -1,0 +1,28 @@
+env: dev
+
+redis:
+  host: "localhost"
+  port: 6379
+  db: 0
+
+postgres:
+  host: "localhost"
+  port: 5432
+  db: "quantbot"
+  user: "postgres"
+
+trading:
+  symbols:
+    - "BTCUSDT"
+    - "ETHUSDT"
+  max_leverage: 1
+  maker_fee: 0.0002
+  taker_fee: 0.0005
+  slippage_bps: 1.0
+  initial_capital: 10000.0
+
+backtest:
+  start_date: "2024-01-01"
+  end_date: "2025-01-01"
+  resolution: "1m"
+ 
