@@ -1,0 +1,14 @@
+.gemini
+.serena
+bot/
+.vscode
+__pycache__
+.pytest_cache
+.env
+*.egg-info/
+*.db
+*.duckdb
+*.pyd
+*.so
+build/
+command.txt
