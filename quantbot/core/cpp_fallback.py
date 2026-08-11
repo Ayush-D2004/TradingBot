@@ -359,9 +359,9 @@ class BacktestLoop:
             current_signal = signals[i]
             
             desired_position = 0
-            if current_signal > 0.3:
+            if current_signal > 0.005:
                 desired_position = 1
-            elif current_signal < -0.3:
+            elif current_signal < -0.005:
                 desired_position = -1
             else:
                 desired_position = 0

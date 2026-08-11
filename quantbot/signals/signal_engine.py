@@ -26,21 +26,24 @@ class EnsembleCombiner:
 
     def combine(self, symbol: str, signal_values: Dict[str, float]) -> float:
         import math
-        valid_values = {}
+        active = {}
         for name, val in signal_values.items():
-            if val is not None and not math.isnan(val):
+            if val is not None and not math.isnan(val) and abs(val) > 1e-9:
                 weight = self.weights.get(name, 0.0)
-                if weight is not None and not math.isnan(weight):
-                    valid_values[name] = (val, weight)
-                    
-        total_weight = sum(w for _, w in valid_values.values())
+                if weight is not None and not math.isnan(weight) and weight > 0:
+                    active[name] = (val, weight)
+
+        if not active:
+            return 0.0
+
+        total_weight = sum(w for _, w in active.values())
         if total_weight == 0:
             return 0.0
-            
-        ensemble_sig = sum(val * w for val, w in valid_values.values()) / total_weight
+
+        ensemble_sig = sum(val * w for val, w in active.values()) / total_weight
         if math.isnan(ensemble_sig):
             return 0.0
-            
+
         return max(-1.0, min(1.0, ensemble_sig))
         
     def update_weights(self, new_weights: Dict[str, float]):

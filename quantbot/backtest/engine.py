@@ -40,14 +40,24 @@ class BacktestEngine:
         close_p = df[price_col].values if price_col in df.columns else np.array([50000.0] * n_rows)
         
         # Convert to dictionary and compute signals for each step
+        non_zero_signals = 0
         for i, row in enumerate(df.itertuples(index=False)):
             feat_dict = row._asdict()
             res_sig = signal_engine.process_features(symbol, feat_dict)
             signals[i] = res_sig["ensemble_signal"]
+            if abs(signals[i]) > 0.01:
+                non_zero_signals += 1
+        
+        logger.info("signal_generation_complete",
+                    total_bars=n_rows,
+                    non_zero_signal_bars=non_zero_signals,
+                    signal_hit_rate_pct=round(non_zero_signals / n_rows * 100, 1))
             
         open_p = close_p
-        high_p = close_p
-        low_p = close_p
+        # Simulate OHLC from microprice with realistic intrabar variance
+        noise = np.random.normal(0, close_p.std() * 0.3, n_rows) if close_p.std() > 0 else np.zeros(n_rows)
+        high_p = close_p + np.abs(noise)
+        low_p  = close_p - np.abs(noise)
         vol = df['vol_ratio'].values if 'vol_ratio' in df.columns else np.ones(n_rows)
         
         # Timestamps in ms (from timestamp_ns in nanoseconds or timestamp in ms)

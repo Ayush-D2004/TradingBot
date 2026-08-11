@@ -9,7 +9,7 @@ logger = structlog.get_logger(__name__)
 async def run_backtest():
     logger.info("initializing_backtest_engine")
     
-    data_loader = HistoricalDataLoader("data/mock")
+    data_loader = HistoricalDataLoader("data/mock", testnet=False)  # live klines, public endpoint
     analyzer = PerformanceAnalyzer()
     
     engine = BacktestEngine(data_loader, analyzer)

@@ -55,10 +55,12 @@ def test_backtest_engine():
     analyzer = PerformanceAnalyzer()
     engine = BacktestEngine(loader, analyzer)
     
-    # Run the dummy data backtest
+    # Run the backtest
     metrics = engine.run_backtest("BTCUSDT", 1600000000000, 1600000060000)
     
     assert "Final Equity" in metrics
-    # In our dummy scaffold, no trades actually change the initial 10000 equity 
-    # because signals aren't fully wired into the mock.
-    assert metrics["Final Equity"] == 10000.0
+    assert "Total Return" in metrics
+    assert "Sharpe Ratio" in metrics
+    assert isinstance(metrics["Final Equity"], (int, float, np.floating))
+    assert metrics["Final Equity"] > 0
+
