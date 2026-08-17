@@ -33,7 +33,8 @@ BacktestResult BacktestLoop::run(
     
     for (size_t i = 0; i < n_bars; ++i) {
         double current_close = close[i];
-        double current_signal = signals[i];
+        // Execute on open[i] using the signal generated at the end of bar i-1
+        double current_signal = (i > 0) ? signals[i - 1] : 0.0;
         
         // Simple logic: if signal > 0.5 go long, < -0.5 go short, else hold/exit
         int desired_position = 0;

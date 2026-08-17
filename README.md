@@ -2,21 +2,20 @@
 
 ## Executive Summary
 
-QuantBot is an institutional-grade, low-latency quantitative trading and simulation engine engineered for high-frequency cryptocurrency derivative markets. The system cleanly separates compute-intensive microstructural calculations from asynchronous I/O and orchestration by pairing a compiled **C++17 core engine** with an asynchronous **Python 3.11 orchestration layer** via zero-copy **PyBind11** bridges.
+QuantBot is an institutional-grade, low-latency quantitative trading and simulation engine engineered for high-frequency cryptocurrency derivative markets. The system cleanly separates compute-intensive microstructural calculations from asynchronous I/O and orchestration by pairing a compiled **C++17 core engine** with an asynchronous **Python 3.12 orchestration layer** via zero-copy **PyBind11** bridges.
 
 ---
 
 ## Table of Contents
-1. [System Architecture](#system-architecture)
-2. [Empirical Latency & Performance Benchmarks](#empirical-latency--performance-benchmarks)
-3. [Quantitative Strategies & Alpha Generation](#quantitative-strategies--alpha-generation)
-4. [Market Regime Classification Engine](#market-regime-classification-engine)
-5. [Information Coefficient (IC) Meta-Learner](#information-coefficient-ic-meta-learner)
-6. [Vectorized C++ Backtesting Engine](#vectorized-c-backtesting-engine)
-7. [Pre-Trade Risk Management & Safety](#pre-trade-risk-management--safety)
-8. [Data Architecture & Persistence](#data-architecture--persistence)
-9. [Project Directory Structure](#project-directory-structure)
-10. [Installation, Build & Reproduction](#installation-build--reproduction)
+1. [System Architecture](#1-system-architecture)
+2. [Empirical Latency & Performance Benchmarks](#2-empirical-latency--performance-benchmarks)
+3. [Quantitative Strategies & Alpha Generation](#3-quantitative-strategies--alpha-generation)
+4. [Market Regime Classification Engine](#4-market-regime-classification-engine)
+5. [Information Coefficient (IC) Meta-Learner](#5-information-coefficient-ic-meta-learner)
+6. [Vectorized C++ Backtesting Engine](#6-vectorized-c-backtesting-engine)
+7. [Pre-Trade Risk Management & Safety](#7-pre-trade-risk-management--safety)
+8. [Data Architecture & Persistence](#8-data-architecture--persistence)
+9. [Installation, Build & Reproduction](#10-installation-build--reproduction)
 
 ---
 
@@ -26,7 +25,7 @@ QuantBot's design philosophy guarantees that tick-level order book management, r
 
 ```mermaid
 graph TB
-    subgraph Ingestion & Networking [Async Python 3.11]
+    subgraph Ingestion & Networking [Async Python 3.12]
         WS[Binance Futures WebSockets] -->|Depth & Trade Feeds| Router[StreamRouter & MarketState]
         REST[Binance REST Client] -->|Exchange Info & Precisions| Exec[ExecutionEngine]
     end
@@ -39,13 +38,13 @@ graph TB
 
     subgraph Quantitative Signal & Meta-Learner Layer
         FE --> RC[RegimeClassifier: 5-State EMA + Hysteresis]
-        RC --> SE[SignalEngine: 8 Alpha Strategies]
+        RC --> SE[SignalEngine: Alpha Strategies]
         SE --> EC[EnsembleCombiner: Rolling IC-IR Weighted]
         EC --> RM[15-Step Pre-Trade Risk Engine]
     end
 
     subgraph Persistence & State Layer
-        Router --> DUCK[(DuckDB Columnar Tick Cache)]
+        Router --> DUCK[(DuckDB Columnar Feature Cache)]
         RM --> PG[(PostgreSQL Trade Journal)]
         FE --> REDIS[(Redis In-Memory State Bus)]
     end
@@ -59,7 +58,7 @@ graph TB
 | Subsystem | Technology Stack | Core Role & Latency Profile |
 | :--- | :--- | :--- |
 | **C++ Core Engine** | `C++17`, `PyBind11`, `STL` | Lock-free L2 book reconstruction, VPIN/OFI extraction, ring-buffered tick storage. **(Sub-microsecond P50)** |
-| **Asynchronous I/O** | `Python 3.11`, `asyncio`, `aiohttp` | Multi-stream WebSocket multiplexing, order lifecycle tracking, JSON-RPC parsing. |
+| **Asynchronous I/O** | `Python 3.12`, `asyncio`, `aiohttp` | Multi-stream WebSocket multiplexing, order lifecycle tracking, JSON-RPC parsing. |
 | **Analytical OLAP** | `DuckDB` | High-throughput vectorized querying and historical feature caching over multi-GB datasets. |
 | **State Bus & Ledger** | `Redis`, `PostgreSQL` (asyncpg) | Inter-process feature streaming, real-time portfolio tracking, and immutable audit logs. |
 
@@ -75,14 +74,14 @@ graph TB
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **C++ Tick Ingestion (`push_trade`)** | 500,000 ticks | **1,787,838 /s** | 559.34 ns | **500.00 ns** | 700.00 ns | 800.00 ns | **1.20 µs** | 2.90 µs |
 | **C++ L2 OrderBook + Microprice** | 200,000 updates | **417,453 /s** | 2.40 µs | **2.10 µs** | 2.70 µs | 3.00 µs | **4.50 µs** | 172.90 µs |
-| **Full Signal Engine (8 Alphas + Regime)** | 50,000 evaluations | **81,675 /s** | 12.24 µs | **10.40 µs** | 14.60 µs | 17.90 µs | **47.70 µs** | 113.80 µs |
+| **Full Signal Engine (Alphas + Regime)** | 50,000 evaluations | **81,675 /s** | 12.24 µs | **10.40 µs** | 14.60 µs | 17.90 µs | **47.70 µs** | 113.80 µs |
 | **C++ Full Feature Vector (`compute_all`)** | 50,000 snapshots | **10,958 /s** | 91.26 µs | **86.10 µs** | 110.80 µs | 120.70 µs | **152.00 µs** | 284.15 µs |
 
 ---
 
 ## 3. Quantitative Strategies & Alpha Generation
 
-QuantBot deploys an ensemble of **8 specialized alpha streams** designed to capture microstructural imbalances, statistical dislocations, and market-structure anomalies:
+QuantBot deploys an ensemble of **specialized alpha streams** designed to capture microstructural imbalances, statistical dislocations, and market-structure anomalies:
 
 ```mermaid
 graph LR
@@ -93,73 +92,84 @@ graph LR
         RS[HIGH_STRESS]
     end
 
-    subgraph 8 Alpha Strategies
-        S1[Post-Liquidation Snap-Back]
-        S2[VWAP Deviation Reversion]
-        S3[Regime-Filtered Momentum]
-        S4[Cross-Sectional Relative Mom]
+    subgraph Alpha Strategies
+        S1[Order Flow Imbalance]
+        S2[Queue Imbalance Microprice Reversion]
+        S3[OU Process Mean Reversion]
+        S4[Vol-Scaled TSMOM]
         S5[Pre-Funding Rate Pressure]
-        S6[Basis Premium Convergence]
+        S6[Post-Liquidation Snap-Back]
         S7[Open Interest Divergence]
-        S8[Macro Cross-Asset Divergence]
+        S8[Basis Premium Convergence]
+        S9[Cross-Sectional Relative Momentum]
     end
 
-    RU & RD --> S3
     RU & RD --> S4
     RR --> S2
-    RR --> S6
-    RS -.->|Filter Out / Disarm| S1
-    S1 & S2 & S3 & S4 & S5 & S6 & S7 & S8 --> Ensemble[IC-Weighted Ensemble Combiner]
+    RR --> S3
+    RR --> S8
+    RS -.->|Filter Out / Disarm| S6
+    S1 & S2 & S3 & S4 & S5 & S6 & S7 & S8 & S9 --> Ensemble[IC-Weighted Ensemble Combiner]
 ```
 
 ### Strategy Mathematical Formulations
 
-#### 1. Post-Liquidation Snap-Back (`PostLiquidationSnapBackSignal`)
-* **Category**: Microstructure Liquidity Shock / Mean Reversion
-* **Target Regime**: Non-stress environments (`RANGING`, `TREND`)
+#### 1. Order Flow Imbalance (`OrderFlowImbalanceSignal`)
+* **Category**: Microstructure / Flow Toxicity
+* **Target Regime**: All regimes (regime-agnostic)
 * **Mathematical Formulation**:
-  Identifies cascade overshoots when 5-minute liquidation volume exceeds $\$2\text{M}$ while bid-ask spread remains tight ($\text{spread} < 20\text{ bps}$) and volatility ratio $\text{VR} < 2.5$:
-  $$\text{Target Price} = P_{\text{micro}} \cdot \left(1.0 + \text{Direction} \times 0.003\right)$$
-  Fades the cascade with a $+30\text{ bps}$ target and a strict 30-minute expiry timeout.
+  Computes the rolling Z-score of 5-minute Order Flow Imbalance against a 1000-sample history:
+  $$Z_{\text{OFI}} = \frac{\text{OFI}_{5m} - \mu_{\text{OFI}}}{\sigma_{\text{OFI}}}$$
+  $$S = \text{clamp}\left(\frac{Z_{\text{OFI}}}{3.0}, -1.0, 1.0\right)$$
+  Maps a 3-sigma OFI event to full signal strength (±1.0). Requires 100-sample warmup.
 
-#### 2. VWAP Deviation Mean Reversion (`VWAPDeviationMeanReversionSignal`)
-* **Category**: Statistical Arbitrage
-* **Target Regime**: Active strictly during `RANGING` regimes
+#### 2. Queue Imbalance Microprice Reversion (`QueueImbalanceMicropriceReversionSignal`)
+* **Category**: Microstructure Mean Reversion
+* **Target Regime**: `RANGING` and `HIGH_STRESS`
 * **Mathematical Formulation**:
-  Computes the normalized Z-score of microprice deviation from Volume-Weighted Average Price:
-  $$Z_{\text{VWAP}} = \frac{P_t - \text{VWAP}_t}{\sigma_{\text{VWAP}}}$$
-  $$S = -\text{clamp}\left(\frac{Z_{\text{VWAP}}}{3.0}, -1.0, 1.0\right) \quad \text{for } |Z_{\text{VWAP}}| > 1.5$$
+  Tracks EMA-smoothed queue imbalance ($\alpha=0.1$) against microprice-midprice deviation:
+  $$\text{EMA}_{QI}^{(t)} = 0.9 \cdot \text{EMA}_{QI}^{(t-1)} + 0.1 \cdot QI_t$$
+  $$\text{Dev (bps)} = \frac{P_{\text{micro}} - P_{\text{mid}}}{P_{\text{mid}}} \times 10000$$
+  Signals reversion when microprice overshoots mid while queue imbalance diverges (e.g., $\text{Dev} > 1\text{ bps}$ and $\text{EMA}_{QI} < -0.3 \implies S = -0.5$).
 
-#### 3. Regime-Filtered Momentum (`RegimeFilteredMomentumSignal`)
+#### 3. Ornstein-Uhlenbeck (OU) Mean Reversion (`OUProcessMeanReversionSignal`)
+* **Category**: Statistical Arbitrage / Mean Reversion
+* **Target Regime**: `RANGING` only
+* **Mathematical Formulation**:
+  Uses the 1-hour momentum Z-score as a proxy for OU-process deviation in ranging regimes:
+  $$S = \begin{cases}
+    -\min\left(1.0,\, \frac{Z_{1h} - 1.5}{1.5}\right) & \text{if } Z_{1h} > 1.5 \\
+    \min\left(1.0,\, \frac{-Z_{1h} - 1.5}{1.5}\right) & \text{if } Z_{1h} < -1.5 \\
+    0 & \text{otherwise}
+  \end{cases}$$
+
+#### 4. Volatility-Scaled Time-Series Momentum (`VolScaledTSMOMSignal`)
 * **Category**: Trend Following
-* **Target Regime**: `TREND_UP` / `TREND_DOWN`
+* **Target Regime**: Trending (ADX > 25)
 * **Mathematical Formulation**:
-  Engages only when the Hurst Exponent $H > 0.60$ (confirming persistent long-memory dynamics). Normalizes 4-hour momentum by realized volatility:
-  $$Z_{\text{mom}} = \frac{\ln(P_t / P_{t-240})}{\text{RV}_{4h}}, \quad S = \text{clamp}\left(\frac{Z_{\text{mom}}}{3.0}, -1.0, 1.0\right)$$
-
-#### 4. Cross-Sectional Relative Momentum (`CrossSectionalRelativeMomentumSignal`)
-* **Category**: Market-Neutral Factor
-* **Target Regime**: All Regimes (Universe-Wide)
-* **Mathematical Formulation**:
-  Ranks assets across the trading universe by rolling returns and maps them into percentile ranks:
-  $$S_i = 2.0 \cdot (\text{Percentile}_i - 0.5) \in [-1.0, 1.0]$$
-  Maintains market neutrality by longing the top quintile and shorting the bottom quintile.
+  Engages only when $\text{ADX}_{14} > 25$. Blends 4-hour and 1-hour momentum direction with volatility scaling:
+  $$S_{\text{raw}} = 0.7 \cdot \text{sign}(Z_{4h}) + 0.3 \cdot \text{sign}(Z_{1h})$$
+  $$\text{Vol Scalar} = \min\left(1.5,\, \frac{\sigma_{\text{target}}}{\text{RV}_{4h}}\right), \quad \sigma_{\text{target}} = 40\%$$
+  $$S = \text{clamp}\left(S_{\text{raw}} \times \text{Vol Scalar},\, -1.0,\, 1.0\right)$$
 
 #### 5. Pre-Funding Rate Pressure (`PreFundingPressureSignal`)
 * **Category**: Market Structure / Carry Decay
-* **Target Regime**: All Regimes (Excl. High Stress)
+* **Target Regime**: All Regimes
 * **Mathematical Formulation**:
   Exploits perpetual swap funding rate settlements over the window $t \in [-15\text{m}, +45\text{m}]$:
   $$\text{Decay Factor}(t) = \max\left(0, \frac{t_{\text{mins}} + 15}{25}\right) \quad \text{for } t_{\text{mins}} < 10$$
-  Positions opposite to heavy funding payments ($|Z_{\text{funding}}| > 1.5$) to capture settlement pressure.
+  Positions opposite to heavy funding payments ($|Z_{\text{funding}}| > 1.5$):
+  $$S = \text{Direction} \times \min\left(\frac{|Z_{\text{funding}}|}{3.0},\, 1.0\right) \times \text{Decay}$$
 
-#### 6. Basis Premium Convergence (`BasisPremiumSignal`)
-* **Category**: Cash & Carry / Spot-Futures Arbitrage
-* **Target Regime**: `RANGING`
+#### 6. Post-Liquidation Snap-Back (`PostLiquidationSnapBackSignal`)
+* **Category**: Microstructure Liquidity Shock / Mean Reversion
+* **Target Regime**: Non-stress environments (Volatility Ratio < 2.5)
 * **Mathematical Formulation**:
-  Measures the annualized basis spread between perpetual futures and spot index:
-  $$\text{Basis Z-Score} = \frac{\text{Basis}_t - \mu_{\text{basis}}}{\sigma_{\text{basis}}}$$
-  Generates mean-reverting convergence orders when $|Z_{\text{basis}}| > 2.0$.
+  Implements a 3-phase state machine (`IDLE → CASCADE_DETECTED → SIGNALING`):
+  1. **CASCADE_DETECTED**: 5-min net liquidation volume exceeds \$2M
+  2. **SIGNALING**: Deceleration confirmed (2 consecutive declines in |net\_liq|) and spread < 1.5× baseline
+  $$\text{Target Price} = P_{\text{micro}} \cdot \left(1.0 + \text{Direction} \times 0.003\right)$$
+  Fades the cascade with $S = \text{Direction} \times 0.5$ and a strict 30-minute expiry timeout.
 
 #### 7. Open Interest (OI) Divergence (`OpenInterestDivergenceSignal`)
 * **Category**: Positioning & Flow Dynamics
@@ -168,11 +178,24 @@ graph LR
   $$\Delta P > 0 \land \Delta\text{OI} < 0 \implies S = -0.5 \quad \text{(Long Exhaustion / Liquidation)}$$
   $$\Delta P < 0 \land \Delta\text{OI} < 0 \implies S = +0.5 \quad \text{(Short Covering Squeeze)}$$
 
-#### 8. Cross-Asset Macro Divergence (`CrossAssetMacroDivergenceSignal`)
-* **Category**: Systemic Risk Overlay
+#### 8. Basis Premium Convergence (`BasisPremiumSignal`)
+* **Category**: Cash & Carry / Spot-Futures Arbitrage
+* **Target Regime**: All Regimes
 * **Mathematical Formulation**:
-  Ingests external macro risk indices and rate expectations to dynamically scale or hedge directional exposure:
-  $$S = \text{clamp}(\text{Macro Divergence}, -1.0, 1.0)$$
+  Measures the basis Z-score between perpetual futures and spot index:
+  $$S = \begin{cases}
+    -1.0 & \text{if } Z_{\text{basis}} > 2.0 \text{ (premium too rich, short)} \\
+    +1.0 & \text{if } Z_{\text{basis}} < -2.0 \text{ (discount too deep, long)} \\
+    0 & \text{otherwise}
+  \end{cases}$$
+
+#### 9. Cross-Sectional Relative Momentum (`CrossSectionalRelativeMomentumSignal`)
+* **Category**: Market-Neutral Factor
+* **Target Regime**: All Regimes (Universe-Wide)
+* **Mathematical Formulation**:
+  Ranks assets across the trading universe by rolling returns and maps them into percentile ranks:
+  $$S_i = 2.0 \cdot (\text{Percentile}_i - 0.5) \in [-1.0, 1.0]$$
+  Maintains market neutrality by longing the top quintile and shorting the bottom quintile.
 
 ---
 
@@ -183,38 +206,48 @@ To prevent false signals and avoid costly regime-switching whipsaws, the `Regime
 $$\text{Smoothed State}_t = (1 - \alpha) \cdot \text{Smoothed State}_{t-1} + \alpha \cdot \text{Raw Score}_t \quad (\alpha = \tfrac{2}{5+1} = 0.333)$$
 
 ```text
-[ Raw Factors: Hurst, ADX-14, Mom Alignment, Vol Ratio, Liquidation Rate ]
+[ Raw Factors: Hurst, ADX-14, Mom Alignment, Vol Ratio, Liquidation Rate, VPIN ]
                                    │
                                    ▼
                     [ Deterministic Regime Scoring ]
                                    │
-                                   ▼
-                      [ 5-Period EMA Smoothing ]
-                                   │
-                                   ▼
-                 [ 3-Period Hysteresis Duration Gate ]
-                                   │
-        ┌──────────────┬───────────┴───────────┬──────────────┐
-        ▼              ▼                       ▼              ▼
-   [TREND_UP]    [TREND_DOWN]              [RANGING]    [HIGH_STRESS]
- (Mult: 1.0x)    (Mult: 1.0x)            (Mult: 0.5x)   (Mult: 0.1x)
+            ┌──────────────────────┼──────────────────────┐
+            │ Stress Score > 0.65  │ Trend Score > 0.55   │ Ranging Score > 0.55
+            ▼                      ▼                      ▼
+       [HIGH_STRESS]          [TREND_UP/DOWN]         [RANGING]
+            │                      │                      │
+            └──────────────┬───────┘──────────────────────┘
+                           ▼
+                  [ 5-Period EMA Smoothing ]
+                           │
+                           ▼
+               [ 3-Period Hysteresis Duration Gate ]
+                           │
+        ┌──────────────┬───┴───────────┬──────────────┐
+        ▼              ▼               ▼              ▼
+   [TREND_UP]    [TREND_DOWN]      [RANGING]    [HIGH_STRESS]
+ (Mult: 1.0x)    (Mult: 1.0x)    (Mult: 0.5x)   (Mult: 0.1x)
 ```
 
-* **`HIGH_STRESS`**: Volatility ratio $> 2.0$, 5-minute liquidations $> \$5\text{M}$, or spread percentile $> 90\%$. Disarms aggressive strategies and scales capital to $0.1\times$.
-* **`TREND_UP` / `TREND_DOWN`**: $\text{ADX}_{14} > 25$, Hurst $H > 0.55$, and multi-horizon momentum alignment $> 80\%$. Direction resolved via Order Flow Imbalance ($\text{OFI}_{5m}$).
-* **`RANGING`**: Hurst $H < 0.45$, $\text{ADX}_{14} < 18$, and Volatility Ratio $< 0.80$.
+### Regime Scoring Factors
+
+| Regime | Key Factors | Thresholds |
+| :--- | :--- | :--- |
+| **`HIGH_STRESS`** | Vol Ratio, Liquidation Rate, Spread Percentile, Funding Z, VPIN | Combined stress score > 0.65. VPIN > 0.85 → 0.2× capital multiplier |
+| **`TREND_UP/DOWN`** | ADX-14, Hurst Exponent, Multi-Horizon Momentum Alignment | ADX > 25, Hurst > 0.55, Alignment > 60%. Direction via OFI + Mom |
+| **`RANGING`** | Hurst, ADX-14, Momentum Alignment, Vol Ratio | Hurst < 0.45, ADX < 18, Alignment < 30%, Vol Ratio < 0.80 |
 
 ---
 
 ## 5. Information Coefficient (IC) Meta-Learner
 
-The `EnsembleCombiner` dynamically aggregates the 8 alpha signals by tracking rolling Pearson Information Coefficients ($IC$) and Information Ratios ($IR$) against forward returns:
+The `EnsembleCombiner` dynamically aggregates the alpha signals by tracking rolling Pearson Information Coefficients ($IC$) against forward returns:
 
 $$IC_i = \text{Corr}\left(S_{i, t}, R_{t+1}\right), \quad w_i = \frac{\max(0, IC_i)}{\sum_j \max(0, IC_j)}$$
 
 $$S_{\text{ensemble}} = \frac{\sum_{i} w_i \cdot S_i}{\sum_{i} w_i}$$
 
-Decayed or anti-correlated signals are clamped to zero weight, ensuring capital dynamically concentrates in currently predictive alpha streams.
+The `SignalICMonitor` periodically recomputes weights over a configurable rolling window (default: 100 bars). Event-driven signals (PostLiquidationSnapBack, BasisPremium) use Bayesian ramp-up weighting: $w_{\text{adj}} = w \times \frac{n}{n + 30}$ to prevent premature full-weight allocation before sufficient observations. Continuous signals require 200+ evaluation samples before entering the ensemble.
 
 ---
 
@@ -225,8 +258,8 @@ The backtesting engine is implemented directly in C++17 (`BacktestLoop`), comple
 ```mermaid
 graph LR
     A[NumPy Contiguous Arrays: OHLCV, Signals, Timestamps] -->|Zero-Copy Pointer Bridge| B[C++ BacktestLoop]
-    B --> C[Intra-Bar High/Low Bid-Ask Fill Simulator]
-    B --> D[Dynamic Maker/Taker Fee Accounting]
+    B --> C[Intra-Bar Open-Price Fill Simulator]
+    B --> D[Dynamic Taker Fee Accounting]
     B --> E[Granular Basis-Point Slippage Engine]
     B --> F[Equity Curve & Trade Records]
 ```
@@ -239,7 +272,7 @@ graph LR
 | **Stress Test Volume** | **10,000,000 1-minute bars** | Full memory-safe contiguous execution |
 | **Execution Runtime** | **0.34 to 0.82 seconds** | Direct C++ array iteration |
 | **Simulated Executed Trades** | **2,497,938 to 2,550,348 fills** | Bar-by-bar fill constraints |
-| **Fee Accounting** | **Maker (-1.0 bps) / Taker (+4.0 bps)** | Exact exchange VIP fee structure |
+| **Fee Accounting** | **Taker: 5.0 bps** | Exact exchange VIP fee structure |
 | **Slippage Accounting** | **1.0 bps per executed fill** | Institutional execution cost modeling |
 
 ---
@@ -250,19 +283,31 @@ The `RiskEngine` enforces a mandatory **15-step deterministic pre-trade evaluati
 
 ```text
 [ Target Signal ] ──► [ 1. Hard Circuit Breaker Check ]
-                  ──► [ 2. Daily Drawdown Ceiling Check ]
-                  ──► [ 3. Symbol Maximum Open Orders Cap ]
-                  ──► [ 4. Gross Portfolio Notional Ceiling ]
-                  ──► [ 5. Bid-Ask Spread Anomaly Gate (< 50 bps) ]
-                  ──► [ 6. Realized Volatility / ATR Position Sizing ]
-                  ──► [ 7. Minimum / Maximum Order Size Bounds ]
-                  ──► [ 8. Stale Order Manager Auto-Sweep ]
+                  ──► [ 2. Reduce-Only Position Check ]
+                  ──► [ 3. Equity Sufficiency Check ]
+                  ──► [ 4. Volatility-Adjusted Position Sizing ]
+                  ──► [ 5. Maximum Order Size Cap ]
+                  ──► [ 6. Maximum Open Orders Per Symbol ]
+                  ──► [ 7. Bid-Ask Spread Anomaly Gate (< 50 bps) ]
+                  ──► [ 8. Minimum Order Size Check ]
+                  ──► [ 9. Minimum Notional Check ]
+                  ──► [ 10. Daily Loss Limit Check ]
+                  ──► [ 11. Gross Portfolio Notional Ceiling ]
+                  ──► [ 12. Stale Data / Signal Age Gate (200ms) ]
+                  ──► [ 13. Hedge Mode Position Side Assignment ]
+                  ──► [ 14. Regime Compatibility Check ]
+                  ──► [ 15. Maximum Leverage Verification (3x) ]
                   ──► [ APPROVED ORDER ROUTING ]
 ```
 
-* **4-Tier Circuit Breaker**: Transitions dynamically across `NORMAL` $\to$ `WARNING` $\to$ `REDUCE_ONLY` $\to$ `HARD_STOP` based on high-water mark drawdown tracking.
-* **Volatility-Adjusted Position Sizing**: Scales order sizing inversely with rolling realized volatility using fractional Kelly sizing.
-* **Stale Order Management & TCA**: Automatically sweeps expired limit orders exceeding time-in-force thresholds and logs Transaction Cost Analysis (TCA) against arrival prices.
+### Risk Subsystems
+
+| Subsystem | Description |
+| :--- | :--- |
+| **4-Tier Circuit Breaker** | Transitions dynamically across `NORMAL` → `WARNING` (5% DD) → `REDUCE_ONLY` (10% DD) → `HARD_STOP` (15% DD) based on high-water mark drawdown tracking. Also triggers on 10+ consecutive execution errors. |
+| **Volatility-Adjusted Position Sizing** | Blended RV (70% 4h + 30% 1h) with 20% annualized floor. Dollar risk = 1% equity ÷ blended vol × |signal|. |
+| **Stale Order Manager** | Independent asyncio task polling every 5s. Auto-cancels orders exceeding configurable TTL (default: 60s). |
+| **Transaction Cost Analysis (TCA)** | Monitors expected vs. actual fill prices. Tracks cumulative slippage in USD and basis points. |
 
 ---
 
@@ -281,8 +326,6 @@ The `RiskEngine` enforces a mandatory **15-step deterministic pre-trade evaluati
 │   feature caching    │ • Inter-process signals  │ • Position snapshots │
 └──────────────────────┴──────────────────────────┴──────────────────────┘
 ```
-
----
 
 ## 9. Installation, Build & Reproduction
 
@@ -319,7 +362,16 @@ python benchmark.py
 python run_backtest.py
 ```
 
-### 4. Run PyTest Test Suite
+### 4. Run Live Trading
+```bash
+# Copy and configure environment variables
+cp config/.env.example .env
+# Edit .env with your Binance API credentials
+
+python run_live.py
+```
+
+### 5. Run PyTest Test Suite
 ```bash
 pytest tests/ -v
 ```

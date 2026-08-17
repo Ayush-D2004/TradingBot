@@ -33,7 +33,9 @@ PYBIND11_MODULE(_ccore, m) {
         .def_readwrite("ofi_5m", &quantbot::FeatureSnapshot::ofi_5m)
         .def_readwrite("queue_imbalance", &quantbot::FeatureSnapshot::queue_imbalance)
         .def_readwrite("microprice", &quantbot::FeatureSnapshot::microprice)
+        .def_readwrite("midprice", &quantbot::FeatureSnapshot::midprice)
         .def_readwrite("spread_bps", &quantbot::FeatureSnapshot::spread_bps)
+        .def_readwrite("vpin", &quantbot::FeatureSnapshot::vpin)
         .def_readwrite("hurst", &quantbot::FeatureSnapshot::hurst)
         .def_readwrite("adx_14", &quantbot::FeatureSnapshot::adx_14)
         .def_readwrite("mom_z_1h", &quantbot::FeatureSnapshot::mom_z_1h)
@@ -47,15 +49,17 @@ PYBIND11_MODULE(_ccore, m) {
     py::class_<quantbot::FeatureEngine>(m, "FeatureEngine")
         .def(py::init<size_t>(), py::arg("capacity") = 100000)
         .def("push_trade", &quantbot::FeatureEngine::push_trade)
+        .def("push_quote", &quantbot::FeatureEngine::push_quote)
         .def("compute_ofi", &quantbot::FeatureEngine::compute_ofi)
         .def("compute_vpin", &quantbot::FeatureEngine::compute_vpin)
-        .def("compute_all", [](const quantbot::FeatureEngine& self,
+        .def("compute_all", [](quantbot::FeatureEngine& self,
                                uint64_t as_of_ns,
                                py::array_t<double> closes_1m,
                                py::array_t<double> high_1m,
                                py::array_t<double> low_1m,
                                double queue_imbalance,
                                double microprice,
+                               double midprice,
                                double spread_bps,
                                double funding_rate,
                                double funding_z,
@@ -70,7 +74,7 @@ PYBIND11_MODULE(_ccore, m) {
                 static_cast<const double*>(c_info.ptr), c_info.size,
                 static_cast<const double*>(h_info.ptr),
                 static_cast<const double*>(l_info.ptr),
-                queue_imbalance, microprice, spread_bps, funding_rate,
+                queue_imbalance, microprice, midprice, spread_bps, funding_rate,
                 funding_z, liquidation_rate_5m, spread_percentile
             );
         });

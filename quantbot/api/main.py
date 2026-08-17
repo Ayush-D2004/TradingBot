@@ -17,7 +17,7 @@ app = FastAPI(title="QuantBot Management UI", version="1.0.0")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
-# A simple in-memory mock state for the UI
+# In-memory default state for the dashboard UI
 SYSTEM_STATE = {
     "status": "RUNNING",
     "total_equity": 10500.00,

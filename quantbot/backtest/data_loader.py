@@ -25,28 +25,34 @@ def _run_async(coro):
             loop.close()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
         future = ex.submit(_target)
-        return future.result(timeout=30)
+        return future.result(timeout=1800)
 
-async def _fetch_klines(symbol: str, interval: str, limit: int, base_url: str) -> list:
+async def _fetch_klines(symbol: str, interval: str, limit: int, base_url: str, start_time: int = None, end_time: int = None) -> list:
     url = f"{base_url}/fapi/v1/klines"
     params = {"symbol": symbol, "interval": interval, "limit": limit}
+    if start_time: params["startTime"] = start_time
+    if end_time: params["endTime"] = end_time
     async with aiohttp.ClientSession() as session:
         async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
             resp.raise_for_status()
             return await resp.json()
 
-async def _fetch_funding_rate(symbol: str, base_url: str) -> float:
-    """Returns the latest funding rate for a symbol."""
-    url = f"{base_url}/fapi/v1/premiumIndex"
-    params = {"symbol": symbol}
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                resp.raise_for_status()
-                data = await resp.json()
-                return float(data.get("lastFundingRate", 0.0))
-    except Exception:
-        return 0.0
+async def _fetch_funding_rate_history(symbol: str, limit: int, base_url: str) -> list:
+    url = f"{base_url}/fapi/v1/fundingRate"
+    params = {"symbol": symbol, "limit": limit}
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            resp.raise_for_status()
+            return await resp.json()
+
+async def _fetch_open_interest_history(symbol: str, period: str, limit: int, base_url: str) -> list:
+    url = f"{base_url}/futures/data/openInterestHist"
+    params = {"symbol": symbol, "period": period, "limit": limit}
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+            if resp.status != 200:
+                return []
+            return await resp.json()
 
 # ---------------------------------------------------------------------------
 # Feature derivation from raw OHLCV
@@ -193,19 +199,19 @@ def _compute_features_from_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
 
 class HistoricalDataLoader:
     """
-    Loads real 1-minute OHLCV data from Binance Futures and derives all
-    feature columns needed by the signal engine. Data is cached in DuckDB
-    so subsequent runs skip the API call.
+    Fetches real 1-minute OHLCV data from Binance Futures public API endpoints
+    and derives all feature columns required by the signal engine.
 
-    Falls back to synthetic mock data only when the API is completely
-    unreachable (e.g., no internet connection).
+    Every call fetches fresh live market data — no stale caches.
+    DuckDB is used as an in-memory session store for vectorized querying.
+    Raises RuntimeError if the Binance API is unreachable.
     """
 
-    def __init__(self, db_path: str = ":memory:", testnet: bool = True):
-        self.conn     = duckdb.connect(database=db_path)
+    def __init__(self, testnet: bool = True):
+        self.conn     = duckdb.connect(database=":memory:")
         self.testnet  = testnet
         self.base_url = BINANCE_TESTNET_URL if testnet else BINANCE_LIVE_URL
-        logger.info("historical_data_loader_initialized", db_path=db_path,
+        logger.info("historical_data_loader_initialized",
                     source="binance_testnet" if testnet else "binance_live")
         self._ensure_table()
 
@@ -242,33 +248,50 @@ class HistoricalDataLoader:
             )
         """)
 
-    # ------------------------------------------------------------------
-    def _has_cached_data(self, symbol: str) -> bool:
-        count = self.conn.execute(
-            "SELECT count(*) FROM features WHERE symbol = ?", (symbol,)
-        ).fetchone()[0]
-        return count > 0
+
 
     # ------------------------------------------------------------------
-    def _fetch_and_cache(self, symbol: str, limit: int = 1000):
-        logger.info("fetching_real_klines_from_binance",
-                    symbol=symbol, limit=limit,
+    def _fetch_and_cache(self, symbol: str, start_time: int, end_time: int):
+        logger.info("fetching_real_klines_from_binance_paginated",
+                    symbol=symbol, start=start_time, end=end_time,
                     endpoint=self.base_url)
+        
+        async def fetch_all_klines():
+            tasks = []
+            curr_start = start_time
+            while curr_start < end_time:
+                curr_end = min(curr_start + 1500 * 60 * 1000 - 1, end_time)
+                tasks.append(_fetch_klines(symbol, "1m", 1500, self.base_url, curr_start, curr_end))
+                curr_start = curr_end + 1
+            
+            # Fetch all concurrently
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            
+            all_klines = []
+            for res in results:
+                if isinstance(res, Exception):
+                    logger.error("Error fetching chunk", error=str(res))
+                    continue
+                if res:
+                    all_klines.extend(res)
+            
+            # Sort by open_time (index 0) to ensure order
+            all_klines.sort(key=lambda x: x[0])
+            return all_klines
+
         try:
-            raw = _run_async(
-                _fetch_klines(symbol, "1m", limit, self.base_url)
-            )
+            raw = _run_async(fetch_all_klines())
         except Exception as e:
-            logger.warning("binance_api_unreachable_falling_back_to_mock",
-                           error=str(e))
-            self._populate_mock(symbol)
-            return
+            raise RuntimeError(
+                f"Binance API unreachable for {symbol}. Cannot fetch historical data. "
+                f"Check internet connection or try again later. Error: {e}"
+            )
 
         if not raw:
-            logger.warning("binance_returned_empty_klines_falling_back_to_mock",
-                           symbol=symbol)
-            self._populate_mock(symbol)
-            return
+            raise RuntimeError(
+                f"Binance returned empty kline response for {symbol}. "
+                f"Verify the symbol exists on Binance Futures."
+            )
 
         # Binance kline columns:
         # 0: open_time, 1: open, 2: high, 3: low, 4: close, 5: volume, ...
@@ -282,22 +305,38 @@ class HistoricalDataLoader:
         for col in ["open", "high", "low", "close", "volume"]:
             ohlcv[col] = ohlcv[col].astype(float)
 
-        # Try fetching funding rate to enrich data
+        # Try fetching funding rate history
         try:
-            funding_rate = _run_async(
-                _fetch_funding_rate(symbol, self.base_url)
+            funding_hist = _run_async(
+                _fetch_funding_rate_history(symbol, 2, self.base_url)
             )
+            if funding_hist:
+                last_funding = float(funding_hist[-1].get("fundingRate", 0.0))
+            else:
+                last_funding = 0.0
         except Exception:
-            funding_rate = 0.0
+            last_funding = 0.0
+            
+        try:
+            oi_hist = _run_async(
+                _fetch_open_interest_history(symbol, "5m", 2, self.base_url)
+            )
+            # OI delta over last 5m
+            oi_change_5m = 0.0
+            if oi_hist and len(oi_hist) > 1:
+                oi_change_5m = float(oi_hist[-1].get("sumOpenInterestValue", 0)) - float(oi_hist[-2].get("sumOpenInterestValue", 0))
+        except Exception:
+            oi_change_5m = 0.0
 
         feat_df = _compute_features_from_ohlcv(ohlcv)
-        feat_df["funding_rate"] = funding_rate
-
+        feat_df["funding_rate"] = last_funding
+        feat_df["oi_change_5m"] = oi_change_5m
+        feat_df["price_change_5m"] = feat_df["close"].diff(5).fillna(0.0)
+        
         # Compute simple funding_z: zscore of funding_rate over window (constant here, would need history)
         feat_df["funding_z"] = 0.0
-        if abs(funding_rate) > 0:
-            # Classify extreme funding: >0.01% is notable, >0.03% is extreme
-            feat_df["funding_z"] = funding_rate / 0.0001  # normalise per 1bps
+        if abs(last_funding) > 0:
+            feat_df["funding_z"] = last_funding / 0.0001
 
         records = feat_df[[
             "symbol" if "symbol" in feat_df.columns else None,
@@ -327,59 +366,22 @@ class HistoricalDataLoader:
             "next_funding_time_ms"
         ]
 
-        rows = feat_df[insert_cols].values.tolist()
+        df_insert = feat_df[insert_cols]
 
-        self.conn.executemany(f"""
-            INSERT OR IGNORE INTO features ({', '.join(insert_cols)})
-            VALUES ({', '.join(['?'] * len(insert_cols))})
-        """, rows)
+        self.conn.execute(f"INSERT OR IGNORE INTO features SELECT * FROM df_insert")
 
-        logger.info("real_klines_cached_to_duckdb",
-                    symbol=symbol, rows=len(rows))
-
-    # ------------------------------------------------------------------
-    def _populate_mock(self, symbol: str):
-        """Minimal synthetic fallback — only used when Binance is unreachable."""
-        logger.warning("using_synthetic_mock_data_for_backtest", symbol=symbol)
-        np.random.seed(42)
-        base_price = 50000.0
-        rows = []
-        for i in range(1000):
-            ts_ns = 1600000000000000000 + i * 60_000_000_000
-            base_price += np.random.normal(5.0 if i < 400 else -5.0, 10.0)
-            hurst  = 0.65 if i < 400 else 0.42
-            mz4    = 1.4 if i < 400 else -0.1
-            adx    = 30.0 if i < 400 else 12.0
-            frate  = 0.00015 if i < 400 else 0.0
-            fz     = 2.0 if i < 400 else 0.0
-            liq    = 2_500_000.0 if i in [350, 450, 550] else 0.0
-            rows.append((
-                symbol, ts_ns,
-                base_price, base_price+10, base_price-10, base_price, 100.0,
-                0.20, 0.20, 1.0, 0.0, 0.0, 0.0,
-                base_price, 2.0, hurst, adx,
-                mz4, mz4, mz4, frate, fz, liq, 50.0, 0
-            ))
-        cols = [
-            "symbol", "timestamp_ns", "open", "high", "low", "close", "volume",
-            "rv_1h", "rv_4h", "vol_ratio", "ofi_1m", "ofi_5m", "queue_imbalance",
-            "microprice", "spread_bps", "hurst", "adx_14",
-            "mom_z_1h", "mom_z_4h", "mom_z_24h",
-            "funding_rate", "funding_z", "liquidation_rate_5m",
-            "spread_percentile", "next_funding_time_ms"
-        ]
-        self.conn.executemany(
-            f"INSERT OR IGNORE INTO features ({', '.join(cols)}) "
-            f"VALUES ({', '.join(['?'] * len(cols))})",
-            rows
-        )
-        logger.info("mock_data_populated", rows=len(rows))
+        logger.info("cached_real_klines",
+                    symbol=symbol, rows=len(df_insert))
 
     # ------------------------------------------------------------------
     def load_historical_data(self, symbol: str,
                              start_time: int, end_time: int) -> pd.DataFrame:
-        if not self._has_cached_data(symbol):
-            self._fetch_and_cache(symbol, limit=1000)
+        """
+        Fetches fresh real-time 1-minute klines from Binance Futures API,
+        computes all features, and returns a DataFrame ready for signal generation.
+        """
+        # Always fetch fresh data from the live API
+        self._fetch_and_cache(symbol, start_time, end_time)
 
         df = self.conn.execute(
             "SELECT * FROM features WHERE symbol = ? ORDER BY timestamp_ns ASC",
@@ -387,11 +389,14 @@ class HistoricalDataLoader:
         ).df()
 
         if df.empty:
-            logger.error("no_data_available_after_fetch", symbol=symbol)
+            raise RuntimeError(
+                f"No data available for {symbol} after fetching from Binance. "
+                f"Verify the symbol exists on Binance Futures."
+            )
 
         logger.info("historical_data_loaded",
                     symbol=symbol, rows=len(df),
-                    source="duckdb_cache")
+                    source="binance_live" if not self.testnet else "binance_testnet")
         return df
 
     # ------------------------------------------------------------------

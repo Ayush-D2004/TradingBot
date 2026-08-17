@@ -52,14 +52,23 @@ class RegimeClassifier:
         self.current_regime = Regime.UNKNOWN
         self.periods_in_regime = 0
 
-    def get_position_multiplier(self) -> float:
+    def get_position_multiplier(self, features: Dict[str, Any]) -> float:
         if self.current_regime in (Regime.TREND_UP, Regime.TREND_DOWN):
-            return 1.0
+            base = 1.0
         elif self.current_regime == Regime.RANGING:
-            return 0.5
+            base = 0.5
         elif self.current_regime == Regime.HIGH_STRESS:
-            return 0.1
-        return 0.1  # UNKNOWN
+            base = 0.1
+        else:
+            base = 0.1
+            
+        vpin = safe_float(features.get("vpin"), 0.0)
+        if vpin > 0.85:
+            base *= 0.2
+        elif vpin > 0.70:
+            base *= 0.5
+            
+        return base
 
     def _compute_raw_regime(self, features: Dict[str, Any]) -> Regime:
         vol_ratio = safe_float(features.get("vol_ratio"), 1.0)
@@ -92,6 +101,9 @@ class RegimeClassifier:
         
         if spread_percentile > 0.90: stress_score += 0.20
         if abs(funding_z) > 3.0: stress_score += 0.15
+        
+        vpin = safe_float(features.get("vpin"), 0.0)
+        if vpin > 0.8: stress_score += 0.25
 
         if stress_score > 0.65:
             return Regime.HIGH_STRESS
